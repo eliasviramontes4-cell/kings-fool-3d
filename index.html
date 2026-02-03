@@ -1,0 +1,1148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>The King's Fool 3D</title>
+    <!-- Import Three.js -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #1a1a1a;
+            font-family: 'Courier New', Courier, monospace;
+            color: white;
+            user-select: none;
+        }
+
+        #game-container {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+        }
+
+        #ui-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 2;
+        }
+
+        .screen {
+            background: rgba(0, 0, 0, 0.85);
+            padding: 40px;
+            border-radius: 10px;
+            border: 2px solid gold;
+            text-align: center;
+            pointer-events: auto;
+            display: none;
+        }
+
+        .screen.active {
+            display: block;
+        }
+
+        h1 {
+            color: gold;
+            margin-bottom: 10px;
+            font-size: 3em;
+            text-shadow: 2px 2px #000;
+        }
+
+        p {
+            font-size: 1.2em;
+            margin-bottom: 20px;
+            line-height: 1.5;
+        }
+
+        button {
+            background: #8B0000;
+            color: gold;
+            border: 2px solid gold;
+            padding: 15px 30px;
+            font-size: 1.5em;
+            cursor: pointer;
+            font-family: inherit;
+            transition: transform 0.1s;
+        }
+
+        button:hover {
+            transform: scale(1.05);
+            background: #a00000;
+        }
+
+        #patience-container {
+            position: absolute;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 300px;
+            height: 30px;
+            background: #333;
+            border: 3px solid gold;
+            border-radius: 15px;
+            overflow: hidden;
+            z-index: 2;
+        }
+
+        #patience-bar {
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(90deg, #ff4d4d, #ffff00, #4dff4d);
+            transform-origin: left;
+            transition: width 0.1s linear;
+        }
+        
+        #patience-label {
+            position: absolute;
+            top: 55px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: gold;
+            font-weight: bold;
+            text-shadow: 1px 1px 0 #000;
+            z-index: 2;
+        }
+
+        #live-score {
+            position: absolute;
+            top: 20px;
+            right: 40px;
+            font-size: 2.5em;
+            color: gold;
+            text-shadow: 2px 2px 4px #000;
+            font-weight: bold;
+            z-index: 2;
+        }
+
+        .hidden {
+            display: none !important;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="game-container"></div>
+
+    <div id="patience-container" class="hidden">
+        <div id="patience-bar"></div>
+    </div>
+    <div id="patience-label" class="hidden">KING'S PATIENCE</div>
+    <div id="live-score" class="hidden">0</div>
+
+    <div id="ui-layer">
+        <div id="start-screen" class="screen active">
+            <h1>The King's Fool 3D</h1>
+            <p style="color: gold; font-weight: bold;">High Score: <span id="start-high-score">0</span></p>
+            <p>The King is bored! Keep him entertained or lose your head!</p>
+            <p>1. Move with <b>WASD</b> or <b>Arrow Keys</b>.</p>
+            <p>2. Stand in the <b>Yellow Spotlight</b>.</p>
+            <p>3. Hold <b>SPACE</b> to dance and refill the bar.</p>
+            <p>4. Dodge tomatoes! (More score = More Kings!)</p>
+            <button onclick="startGame()">Entertain the King</button>
+        </div>
+
+        <div id="game-over-screen" class="screen">
+            <h1 id="go-title">GUARDS!</h1>
+            <p id="go-message">The King was not amused.</p>
+            <p>Score: <span id="score-display">0</span></p>
+            <p style="font-size: 0.9em; color: #aaa;">High Score: <span id="go-high-score">0</span></p>
+            <button onclick="resetGame()">Try Again</button>
+        </div>
+    </div>
+
+<script>
+    // --- UI Elements ---
+    const patienceBar = document.getElementById('patience-bar');
+    const patienceContainer = document.getElementById('patience-container');
+    const patienceLabel = document.getElementById('patience-label');
+    const liveScore = document.getElementById('live-score');
+    const startScreen = document.getElementById('start-screen');
+    const gameOverScreen = document.getElementById('game-over-screen');
+    const scoreDisplay = document.getElementById('score-display');
+    const goMessage = document.getElementById('go-message');
+    const startHighScore = document.getElementById('start-high-score');
+    const goHighScore = document.getElementById('go-high-score');
+
+    // --- Audio System (Synthesized) ---
+    let audioCtx;
+    let isMusicPlaying = false;
+    let musicTimeout;
+
+    function initAudio() {
+        if (!audioCtx) {
+            audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        }
+        if (audioCtx.state === 'suspended') {
+            audioCtx.resume();
+        }
+    }
+
+    // Medieval Melody (Dorian Mode)
+    const melody = [
+        { f: 293.66, d: 0.4 }, // D4
+        { f: 349.23, d: 0.4 }, // F4
+        { f: 440.00, d: 0.4 }, // A4
+        { f: 392.00, d: 0.4 }, // G4
+        { f: 349.23, d: 0.4 }, // F4
+        { f: 329.63, d: 0.4 }, // E4
+        { f: 261.63, d: 0.4 }, // C4
+        { f: 293.66, d: 0.8 }, // D4
+        { f: 293.66, d: 0.4 }, // D4
+        { f: 440.00, d: 0.4 }, // A4
+        { f: 523.25, d: 0.4 }, // C5
+        { f: 493.88, d: 0.4 }, // B4
+        { f: 440.00, d: 0.4 }, // A4
+        { f: 392.00, d: 0.4 }, // G4
+        { f: 349.23, d: 0.8 }, // F4
+    ];
+    let noteIndex = 0;
+
+    function playMusic() {
+        if (!isMusicPlaying || !audioCtx) return;
+
+        const note = melody[noteIndex % melody.length];
+        
+        // Main Melody (Flute-ish)
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.value = note.f;
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        
+        const now = audioCtx.currentTime;
+        gain.gain.setValueAtTime(0, now);
+        gain.gain.linearRampToValueAtTime(0.05, now + 0.05); // Attack
+        gain.gain.setValueAtTime(0.05, now + note.d - 0.05); // Sustain
+        gain.gain.linearRampToValueAtTime(0, now + note.d); // Release
+        
+        osc.start(now);
+        osc.stop(now + note.d);
+
+        // Drone/Bass (Every 4 notes)
+        if (noteIndex % 4 === 0) {
+            const bassOsc = audioCtx.createOscillator();
+            const bassGain = audioCtx.createGain();
+            bassOsc.type = 'sawtooth';
+            bassOsc.frequency.value = 146.83; // D3
+            bassOsc.connect(bassGain);
+            bassGain.connect(audioCtx.destination);
+            bassGain.gain.setValueAtTime(0.03, now);
+            bassGain.gain.exponentialRampToValueAtTime(0.001, now + 1.5);
+            bassOsc.start(now);
+            bassOsc.stop(now + 1.5);
+        }
+
+        noteIndex++;
+        musicTimeout = setTimeout(playMusic, note.d * 1000);
+    }
+
+    function startMusic() {
+        if (isMusicPlaying) return;
+        isMusicPlaying = true;
+        noteIndex = 0;
+        playMusic();
+    }
+
+    function stopMusic() {
+        isMusicPlaying = false;
+        clearTimeout(musicTimeout);
+    }
+
+    function playSound(type) {
+        if (!audioCtx) return;
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        const now = audioCtx.currentTime;
+
+        if (type === 'jump') {
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(400, now);
+            osc.frequency.exponentialRampToValueAtTime(600, now + 0.1);
+            gain.gain.setValueAtTime(0.1, now);
+            gain.gain.exponentialRampToValueAtTime(0.01, now + 0.1);
+            osc.start(now);
+            osc.stop(now + 0.1);
+        } else if (type === 'hit') {
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(150, now);
+            osc.frequency.exponentialRampToValueAtTime(50, now + 0.2);
+            gain.gain.setValueAtTime(0.2, now);
+            gain.gain.exponentialRampToValueAtTime(0.01, now + 0.2);
+            osc.start(now);
+            osc.stop(now + 0.2);
+        } else if (type === 'score') {
+            osc.type = 'square';
+            osc.frequency.setValueAtTime(800, now);
+            osc.frequency.setValueAtTime(1200, now + 0.05);
+            gain.gain.setValueAtTime(0.05, now);
+            gain.gain.linearRampToValueAtTime(0, now + 0.1);
+            osc.start(now);
+            osc.stop(now + 0.1);
+        } else if (type === 'lose') {
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(300, now);
+            osc.frequency.linearRampToValueAtTime(50, now + 1);
+            gain.gain.setValueAtTime(0.3, now);
+            gain.gain.linearRampToValueAtTime(0, now + 1);
+            osc.start(now);
+            osc.stop(now + 1);
+        } else if (type === 'scream') {
+            // Angry King Scream (Sawtooth slide)
+            osc.type = 'sawtooth';
+            // Start mid-low
+            osc.frequency.setValueAtTime(300, now);
+            // Rise up quickly
+            osc.frequency.linearRampToValueAtTime(600, now + 0.2); 
+            // Fall down slowly
+            osc.frequency.exponentialRampToValueAtTime(100, now + 1.2); 
+            
+            gain.gain.setValueAtTime(0.3, now);
+            gain.gain.linearRampToValueAtTime(0.3, now + 0.2);
+            gain.gain.linearRampToValueAtTime(0, now + 1.2);
+            
+            osc.start(now);
+            osc.stop(now + 1.2);
+        }
+    }
+
+    // --- Three.js Setup ---
+    const container = document.getElementById('game-container');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x1a1a1a);
+    scene.fog = new THREE.Fog(0x1a1a1a, 100, 300);
+
+    const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 1, 1000);
+    camera.position.set(0, 100, 160);
+    camera.lookAt(0, 10, -50);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    container.appendChild(renderer.domElement);
+
+    // --- Lights ---
+    const ambientLight = new THREE.AmbientLight(0x404040, 1.5);
+    scene.add(ambientLight);
+
+    const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
+    dirLight.position.set(50, 100, 50);
+    dirLight.castShadow = true;
+    dirLight.shadow.mapSize.width = 2048;
+    dirLight.shadow.mapSize.height = 2048;
+    scene.add(dirLight);
+
+    // --- Environment ---
+    function createCheckerboardTexture() {
+        const canvas = document.createElement('canvas');
+        canvas.width = 128;
+        canvas.height = 128;
+        const context = canvas.getContext('2d');
+        context.fillStyle = '#2c2c2c';
+        context.fillRect(0, 0, 128, 128);
+        context.fillStyle = '#333';
+        context.fillRect(0, 0, 64, 64);
+        context.fillRect(64, 64, 64, 64);
+        const texture = new THREE.CanvasTexture(canvas);
+        texture.wrapS = THREE.RepeatWrapping;
+        texture.wrapT = THREE.RepeatWrapping;
+        texture.repeat.set(10, 10);
+        return texture;
+    }
+
+    const floorGeo = new THREE.PlaneGeometry(600, 300); // Made wider to accommodate more kings
+    const floorMat = new THREE.MeshStandardMaterial({ map: createCheckerboardTexture() });
+    const floor = new THREE.Mesh(floorGeo, floorMat);
+    floor.rotation.x = -Math.PI / 2;
+    floor.receiveShadow = true;
+    scene.add(floor);
+
+    const carpetGeo = new THREE.PlaneGeometry(60, 300);
+    const carpetMat = new THREE.MeshStandardMaterial({ color: 0x8B0000 });
+    const carpet = new THREE.Mesh(carpetGeo, carpetMat);
+    carpet.rotation.x = -Math.PI / 2;
+    carpet.position.y = 0.1;
+    carpet.receiveShadow = true;
+    scene.add(carpet);
+
+    // --- Common Materials ---
+    const skinMat = new THREE.MeshStandardMaterial({ color: 0xFFCCAA });
+    const blackMat = new THREE.MeshStandardMaterial({ color: 0x111111 });
+    const eyeMat = new THREE.MeshBasicMaterial({ color: 0x000000 });
+    const kingRobeMat = new THREE.MeshStandardMaterial({ color: 0xCC0000 });
+    const throneRed = new THREE.MeshStandardMaterial({ color: 0x4a0404 });
+    const throneDark = new THREE.MeshStandardMaterial({ color: 0x222 });
+    const goldMat = new THREE.MeshStandardMaterial({ color: 0xFFD700 });
+    const eyeGeo = new THREE.BoxGeometry(1.5, 1.5, 1);
+
+    // --- Game Objects ---
+    
+    // --- KING MANAGEMENT ---
+    const kings = []; // Array to store all king objects
+
+    function createKing(xOffset, zOffset) {
+        const group = new THREE.Group();
+        group.position.set(xOffset, 0, zOffset);
+
+        // Throne Step
+        const throneStep = new THREE.Mesh(new THREE.BoxGeometry(60, 5, 50), throneDark);
+        throneStep.position.y = 2.5;
+        throneStep.receiveShadow = true;
+        group.add(throneStep);
+
+        // Throne Seat
+        const throneSeat = new THREE.Mesh(new THREE.BoxGeometry(40, 15, 30), throneRed);
+        throneSeat.position.set(0, 12.5, 5);
+        throneSeat.castShadow = true;
+        group.add(throneSeat);
+        
+        // Throne Back
+        const throneBack = new THREE.Mesh(new THREE.BoxGeometry(40, 60, 5), throneRed);
+        throneBack.position.set(0, 35, -10);
+        throneBack.castShadow = true;
+        group.add(throneBack);
+        
+        // Throne Trim
+        const throneTrim = new THREE.Mesh(new THREE.BoxGeometry(42, 62, 3), goldMat);
+        throneTrim.position.set(0, 35, -12);
+        group.add(throneTrim);
+
+        // Torso
+        const kingTorso = new THREE.Mesh(new THREE.BoxGeometry(16, 20, 12), kingRobeMat);
+        kingTorso.position.set(0, 30, 0);
+        kingTorso.castShadow = true;
+        group.add(kingTorso);
+
+        // Legs (Upper)
+        const kLegGeo = new THREE.BoxGeometry(7, 7, 14);
+        const kLegL = new THREE.Mesh(kLegGeo, kingRobeMat);
+        kLegL.position.set(-5, 23.5, 10);
+        group.add(kLegL);
+        const kLegR = new THREE.Mesh(kLegGeo, kingRobeMat);
+        kLegR.position.set(5, 23.5, 10);
+        group.add(kLegR);
+        
+        // Legs (Lower)
+        const kShinGeo = new THREE.BoxGeometry(7, 12, 7);
+        const kShinL = new THREE.Mesh(kShinGeo, kingRobeMat);
+        kShinL.position.set(-5, 15, 14);
+        group.add(kShinL);
+        const kShinR = new THREE.Mesh(kShinGeo, kingRobeMat);
+        kShinR.position.set(5, 15, 14);
+        group.add(kShinR);
+
+        // Head
+        const kingHead = new THREE.Mesh(new THREE.BoxGeometry(12, 14, 12), skinMat);
+        kingHead.position.set(0, 47, 0);
+        kingHead.castShadow = true;
+        group.add(kingHead);
+
+        // Eyes
+        const kEyeL = new THREE.Mesh(eyeGeo, eyeMat);
+        kEyeL.position.set(-3, 49, 6.1);
+        group.add(kEyeL);
+        const kEyeR = new THREE.Mesh(eyeGeo, eyeMat);
+        kEyeR.position.set(3, 49, 6.1);
+        group.add(kEyeR);
+
+        // Beard
+        const beardGeo = new THREE.BoxGeometry(12, 8, 4);
+        const beardMat = new THREE.MeshStandardMaterial({ color: 0xEEEEEE });
+        const beard = new THREE.Mesh(beardGeo, beardMat);
+        beard.position.set(0, 43, 5);
+        group.add(beard);
+
+        // Crown
+        const crown = new THREE.Mesh(new THREE.CylinderGeometry(8, 7, 6, 8, 1, true), new THREE.MeshStandardMaterial({ color: 0xFFD700, side: THREE.DoubleSide }));
+        crown.position.set(0, 56, 0);
+        group.add(crown);
+
+        // Arms
+        const kArmGeo = new THREE.BoxGeometry(5, 14, 5);
+        const kArmL = new THREE.Mesh(kArmGeo, kingRobeMat);
+        kArmL.position.set(-10, 32, 0);
+        kArmL.rotation.z = 0.2;
+        group.add(kArmL);
+        const kArmR = new THREE.Mesh(kArmGeo, kingRobeMat);
+        kArmR.position.set(10, 32, 5);
+        kArmR.rotation.x = -0.5;
+        group.add(kArmR);
+
+        // Scepter
+        const scepterStick = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 35), new THREE.MeshStandardMaterial({ color: 0x8B4513 }));
+        scepterStick.rotation.x = 0.5;
+        scepterStick.position.set(10, 35, 15);
+        group.add(scepterStick);
+        const scepterGem = new THREE.Mesh(new THREE.DodecahedronGeometry(3), new THREE.MeshStandardMaterial({ color: 0x00FFFF, emissive: 0x004444 }));
+        scepterGem.position.set(10, 50, 8);
+        group.add(scepterGem);
+
+        scene.add(group);
+        
+        // Spawn poof particles
+        for(let k=0; k<20; k++) spawnParticle(xOffset, 20, zOffset, 0xFFD700);
+
+        return {
+            mesh: group,
+            baseX: xOffset,
+            attackTimer: Math.random() * 2 // Staggered start
+        };
+    }
+
+    // --- PLAYER (JESTER) GROUP ---
+    const playerGroup = new THREE.Group();
+    
+    const jesterGreen = new THREE.MeshStandardMaterial({ color: 0x32CD32 });
+    const jesterPurple = new THREE.MeshStandardMaterial({ color: 0x800080 });
+
+    // Legs (Boxy)
+    const legGeo = new THREE.BoxGeometry(3, 14, 3);
+    const leftLeg = new THREE.Mesh(legGeo, jesterGreen);
+    leftLeg.position.set(-2.5, 7, 0);
+    playerGroup.add(leftLeg);
+    
+    const rightLeg = new THREE.Mesh(legGeo, jesterPurple);
+    rightLeg.position.set(2.5, 7, 0);
+    playerGroup.add(rightLeg);
+
+    // Torso
+    const torsoGeo = new THREE.BoxGeometry(8, 12, 6);
+    const torso = new THREE.Mesh(torsoGeo, jesterGreen);
+    torso.position.set(0, 20, 0);
+    torso.castShadow = true;
+    playerGroup.add(torso);
+
+    // Belt
+    const belt = new THREE.Mesh(new THREE.BoxGeometry(8.5, 2, 6.5), blackMat);
+    belt.position.set(0, 14, 0);
+    playerGroup.add(belt);
+
+    // Head
+    const headMesh = new THREE.Mesh(new THREE.BoxGeometry(7, 8, 7), skinMat);
+    headMesh.position.set(0, 30, 0);
+    headMesh.castShadow = true;
+    playerGroup.add(headMesh);
+
+    // Face
+    const pEyeL = new THREE.Mesh(eyeGeo, eyeMat);
+    pEyeL.scale.set(0.6, 0.6, 1);
+    pEyeL.position.set(-2, 31, 3.6);
+    playerGroup.add(pEyeL);
+    const pEyeR = new THREE.Mesh(eyeGeo, eyeMat);
+    pEyeR.scale.set(0.6, 0.6, 1);
+    pEyeR.position.set(2, 31, 3.6);
+    playerGroup.add(pEyeR);
+    
+    const smileGeo = new THREE.TorusGeometry(1.5, 0.3, 2, 4, 3.14);
+    const smileMat = new THREE.MeshBasicMaterial({ color: 0x550000 });
+    const smile = new THREE.Mesh(smileGeo, smileMat);
+    smile.position.set(0, 28.5, 3.6);
+    smile.rotation.z = 3.14;
+    playerGroup.add(smile);
+
+    // Arms
+    const armGeo = new THREE.BoxGeometry(3, 12, 3);
+    
+    const leftArmGroup = new THREE.Group();
+    leftArmGroup.position.set(-5, 25, 0);
+    const leftArm = new THREE.Mesh(armGeo, jesterPurple);
+    leftArm.position.set(0, -5, 0); // Pivot offset
+    leftArmGroup.add(leftArm);
+    playerGroup.add(leftArmGroup);
+
+    const rightArmGroup = new THREE.Group();
+    rightArmGroup.position.set(5, 25, 0);
+    const rightArm = new THREE.Mesh(armGeo, jesterGreen);
+    rightArm.position.set(0, -5, 0);
+    rightArmGroup.add(rightArm);
+    playerGroup.add(rightArmGroup);
+
+    // Hat
+    const hatGroup = new THREE.Group();
+    hatGroup.position.set(0, 34, 0);
+    
+    // Hat Center
+    const hatBase = new THREE.Mesh(new THREE.BoxGeometry(7.5, 2, 7.5), jesterPurple);
+    hatGroup.add(hatBase);
+
+    // Hat Prongs
+    const prongGeo = new THREE.ConeGeometry(1.5, 6, 4);
+    const prongL = new THREE.Mesh(prongGeo, jesterGreen);
+    prongL.position.set(-3, 4, 0);
+    prongL.rotation.z = 0.4;
+    hatGroup.add(prongL);
+
+    const prongR = new THREE.Mesh(prongGeo, jesterPurple);
+    prongR.position.set(3, 4, 0);
+    prongR.rotation.z = -0.4;
+    hatGroup.add(prongR);
+
+    // Bells
+    const bellGeo = new THREE.BoxGeometry(1, 1, 1);
+    const bellMat = new THREE.MeshStandardMaterial({ color: 0xFFD700 });
+    const bell1 = new THREE.Mesh(bellGeo, bellMat);
+    bell1.position.set(-4, 7, 0);
+    hatGroup.add(bell1);
+    const bell2 = new THREE.Mesh(bellGeo, bellMat);
+    bell2.position.set(4, 7, 0);
+    hatGroup.add(bell2);
+    
+    playerGroup.add(hatGroup);
+
+    scene.add(playerGroup);
+
+    // --- GUARDS ---
+    const activeGuards = [];
+    function createGuardMesh() {
+        const group = new THREE.Group();
+        const silverMat = new THREE.MeshStandardMaterial({ color: 0x999999, metalness: 0.6, roughness: 0.3 });
+        const armorMat = new THREE.MeshStandardMaterial({ color: 0x666666, metalness: 0.5 });
+        
+        // Legs
+        const legGeo = new THREE.BoxGeometry(4, 16, 4);
+        const legL = new THREE.Mesh(legGeo, armorMat);
+        legL.position.set(-2.5, 8, 0);
+        group.add(legL);
+        const legR = new THREE.Mesh(legGeo, armorMat);
+        legR.position.set(2.5, 8, 0);
+        group.add(legR);
+
+        // Body (Armor)
+        const body = new THREE.Mesh(new THREE.BoxGeometry(12, 16, 8), silverMat);
+        body.position.y = 24;
+        body.castShadow = true;
+        group.add(body);
+
+        // Head (Helmet)
+        const head = new THREE.Mesh(new THREE.BoxGeometry(8, 9, 9), silverMat);
+        head.position.y = 37;
+        head.castShadow = true;
+        group.add(head);
+        
+        // Visor
+        const visor = new THREE.Mesh(new THREE.BoxGeometry(8.2, 2, 4), blackMat);
+        visor.position.set(0, 37, 3);
+        group.add(visor);
+
+        // Arms
+        const armGeo = new THREE.BoxGeometry(3.5, 14, 3.5);
+        const armL = new THREE.Mesh(armGeo, armorMat);
+        armL.position.set(-7, 28, 0);
+        group.add(armL);
+        
+        const armR = new THREE.Mesh(armGeo, armorMat);
+        armR.position.set(7, 28, 4); // Reaching forward slightly
+        armR.rotation.x = -0.5; // Holding spear
+        group.add(armR);
+
+        // Spear
+        const spearStick = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 35), new THREE.MeshStandardMaterial({ color: 0x5c4033 }));
+        spearStick.position.set(7, 25, 12);
+        spearStick.rotation.x = 0.2;
+        group.add(spearStick);
+        const spearTip = new THREE.Mesh(new THREE.ConeGeometry(1.5, 4, 4), silverMat);
+        spearTip.position.set(7, 42, 8.5);
+        spearTip.rotation.x = 0.2;
+        group.add(spearTip);
+
+        return group;
+    }
+
+    // Spotlight
+    const spotGeo = new THREE.RingGeometry(0.1, 10, 32);
+    const spotMat = new THREE.MeshBasicMaterial({ color: 0xFFFF00, transparent: true, opacity: 0.5, side: THREE.DoubleSide });
+    const spotRing = new THREE.Mesh(spotGeo, spotMat);
+    spotRing.rotation.x = -Math.PI / 2;
+    spotRing.position.y = 0.2;
+    scene.add(spotRing);
+
+    const spotLightObj = new THREE.SpotLight(0xffd700, 1.5);
+    spotLightObj.position.set(0, 100, 0);
+    spotLightObj.angle = Math.PI / 6;
+    spotLightObj.penumbra = 0.5;
+    spotLightObj.castShadow = true;
+    spotLightObj.target = spotRing;
+    scene.add(spotLightObj);
+    scene.add(spotLightObj.target);
+
+    // Particles System
+    const particles = [];
+    const particleGeo = new THREE.BoxGeometry(1, 1, 1);
+    function spawnParticle(x, y, z, color) {
+        const mat = new THREE.MeshBasicMaterial({ color: color });
+        const mesh = new THREE.Mesh(particleGeo, mat);
+        mesh.position.set(x, y, z);
+        scene.add(mesh);
+        particles.push({
+            mesh: mesh,
+            life: 1.0,
+            vy: Math.random() * 0.5 + 0.2,
+            vx: (Math.random() - 0.5) * 0.5,
+            vz: (Math.random() - 0.5) * 0.5
+        });
+    }
+
+    // Tomatoes
+    const tomatoes = [];
+    const tomatoGeo = new THREE.SphereGeometry(3, 8, 8);
+    const tomatoMat = new THREE.MeshStandardMaterial({ color: 0xFF4444, roughness: 0.2 });
+
+    function spawnTomato(originX, originY, originZ) {
+        const mesh = new THREE.Mesh(tomatoGeo, tomatoMat);
+        const startX = originX;
+        const startZ = originZ; 
+        const startY = originY;
+        mesh.position.set(startX, startY, startZ);
+        mesh.castShadow = true;
+        scene.add(mesh);
+        const targetX = player.x + (Math.random() * 20 - 10);
+        const targetZ = player.z + (Math.random() * 20 - 10);
+        const dx = targetX - startX;
+        const dz = targetZ - startZ;
+        const dist = Math.sqrt(dx*dx + dz*dz);
+        const speed = 1.5 + (score * 0.01); 
+        tomatoes.push({
+            mesh: mesh,
+            vx: (dx / dist) * speed,
+            vz: (dz / dist) * speed,
+            vy: 0.5,
+            rotSpeed: Math.random() * 0.2
+        });
+    }
+
+    // --- Game Logic Variables ---
+    let gameState = 'MENU'; // MENU, PLAYING, CUTSCENE, GAMEOVER_IDLE
+    let lastTime = 0;
+    let score = 0;
+    let highScore = 0;
+    
+    // Load High Score
+    try {
+        const saved = localStorage.getItem('kingsFoolHighScore');
+        if (saved) highScore = parseFloat(saved);
+    } catch(e) { console.log('Storage not accessible'); }
+
+    if (startHighScore) startHighScore.innerText = Math.floor(highScore);
+
+    let difficultyMultiplier = 1;
+    
+    // Cutscene Variables
+    let cutsceneTimer = 0;
+    let cutscenePhase = 'NONE'; // KING_ANGRY, GUARDS_ENTER, ESCORT, FINISHED
+
+    const kingState = {
+        patience: 100
+    };
+
+    const player = {
+        x: 0,
+        z: 40,
+        speed: 80,
+        isDancing: false,
+        stunned: false,
+        stunTimer: 0,
+        danceTimer: 0,
+        rotation: 0
+    };
+
+    const spotlightData = {
+        x: 0,
+        z: 0,
+        radius: 10,
+        timer: 0
+    };
+
+    const keys = { w: false, a: false, s: false, d: false, ArrowUp: false, ArrowDown: false, ArrowLeft: false, ArrowRight: false, ' ': false };
+
+    window.addEventListener('keydown', (e) => {
+        if (keys.hasOwnProperty(e.key) || e.key === " ") keys[e.key] = true;
+    });
+    window.addEventListener('keyup', (e) => {
+        if (keys.hasOwnProperty(e.key) || e.key === " ") keys[e.key] = false;
+    });
+
+    window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // --- Logic Functions ---
+
+    function moveSpotlight() {
+        const range = 60;
+        spotlightData.x = (Math.random() - 0.5) * range * 2;
+        spotlightData.z = (Math.random() - 0.5) * 50 + 20; 
+        spotRing.position.set(spotlightData.x, 0.2, spotlightData.z);
+        spotLightObj.position.set(spotlightData.x, 100, spotlightData.z);
+        spotlightData.timer = 0;
+    }
+
+    function resetGame() {
+        startScreen.classList.remove('active');
+        gameOverScreen.classList.remove('active');
+        patienceContainer.classList.remove('hidden');
+        patienceLabel.classList.remove('hidden');
+        liveScore.classList.remove('hidden');
+
+        player.x = 0;
+        player.z = 50;
+        player.stunned = false;
+        player.isDancing = false;
+        playerGroup.position.set(player.x, 0, player.z);
+        playerGroup.rotation.set(0, 0, 0);
+
+        kingState.patience = 100;
+        score = 0;
+        liveScore.innerText = "0";
+        difficultyMultiplier = 1;
+
+        // Reset Kings
+        kings.forEach(k => scene.remove(k.mesh));
+        kings.length = 0;
+        kings.push(createKing(0, -90));
+
+        tomatoes.forEach(t => scene.remove(t.mesh));
+        tomatoes.length = 0;
+        particles.forEach(p => scene.remove(p.mesh));
+        particles.length = 0;
+        activeGuards.forEach(g => scene.remove(g.mesh));
+        activeGuards.length = 0;
+
+        moveSpotlight();
+        initAudio();
+        startMusic(); // Start the music!
+
+        gameState = 'PLAYING';
+        lastTime = performance.now();
+        requestAnimationFrame(gameLoop);
+    }
+
+    function startGame() {
+        resetGame();
+    }
+
+    function triggerGameOver() {
+        stopMusic(); // Stop the music!
+        playSound('lose');
+        setTimeout(() => playSound('scream'), 500); // Scream after a short delay
+        gameState = 'CUTSCENE';
+        cutscenePhase = 'KING_ANGRY';
+        cutsceneTimer = 0;
+        patienceContainer.classList.add('hidden');
+        patienceLabel.classList.add('hidden');
+        liveScore.classList.add('hidden');
+        // Clear tomatoes so they don't distract
+        tomatoes.forEach(t => scene.remove(t.mesh));
+        tomatoes.length = 0;
+    }
+
+    // --- Update Loops ---
+
+    function updatePlaying(dt) {
+        // Player Movement
+        if (!player.stunned) {
+            let dx = 0;
+            let dz = 0;
+
+            if (keys.ArrowUp || keys.w) dz -= 1;
+            if (keys.ArrowDown || keys.s) dz += 1;
+            if (keys.ArrowLeft || keys.a) dx -= 1;
+            if (keys.ArrowRight || keys.d) dx += 1;
+
+            const distToSpot = Math.sqrt(Math.pow(player.x - spotlightData.x, 2) + Math.pow(player.z - spotlightData.z, 2));
+            const inSpotlight = distToSpot < spotlightData.radius;
+
+            if (keys[' '] && inSpotlight) {
+                player.isDancing = true;
+                kingState.patience = Math.min(100, kingState.patience + 20 * dt);
+                score += 10 * dt;
+                
+                player.danceTimer += dt * 15;
+                playerGroup.position.y = Math.abs(Math.sin(player.danceTimer)) * 3;
+                playerGroup.rotation.y += dt * 10;
+                
+                // Arm waving
+                leftArmGroup.rotation.z = Math.sin(player.danceTimer * 2) * 2;
+                leftArmGroup.rotation.x = 0;
+                rightArmGroup.rotation.z = -Math.sin(player.danceTimer * 2) * 2;
+                rightArmGroup.rotation.x = 0;
+
+                if (Math.floor(player.danceTimer) % 5 === 0) {
+                     playSound('score');
+                     spawnParticle(player.x, 20, player.z, 0xFFFF00);
+                }
+            } else {
+                player.isDancing = false;
+                playerGroup.position.y = 0;
+                leftArmGroup.rotation.z *= 0.9;
+                rightArmGroup.rotation.z *= 0.9;
+                
+                if (dx !== 0 || dz !== 0) {
+                    const len = Math.sqrt(dx*dx + dz*dz);
+                    dx /= len;
+                    dz /= len;
+                    player.x += dx * player.speed * dt;
+                    player.z += dz * player.speed * dt;
+                    
+                    const targetRot = Math.atan2(dx, dz);
+                    let diff = targetRot - player.rotation;
+                    while (diff > Math.PI) diff -= Math.PI * 2;
+                    while (diff < -Math.PI) diff += Math.PI * 2;
+                    player.rotation += diff * 10 * dt;
+                    
+                    playerGroup.rotation.y = player.rotation;
+                    
+                    const walkCycle = performance.now() / 100;
+                    leftArmGroup.rotation.x = Math.sin(walkCycle) * 0.8;
+                    rightArmGroup.rotation.x = -Math.sin(walkCycle) * 0.8;
+                } else {
+                    leftArmGroup.rotation.x *= 0.9;
+                    rightArmGroup.rotation.x *= 0.9;
+                }
+            }
+        } else {
+            player.stunTimer -= dt;
+            playerGroup.rotation.z = Math.PI / 4;
+            playerGroup.rotation.y += dt * 5;
+            if (player.stunTimer <= 0) {
+                player.stunned = false;
+                playerGroup.rotation.z = 0;
+                playerGroup.rotation.y = player.rotation;
+            }
+        }
+
+        player.x = Math.max(-100, Math.min(100, player.x));
+        player.z = Math.max(-50, Math.min(100, player.z));
+        playerGroup.position.x = player.x;
+        playerGroup.position.z = player.z;
+
+        // --- DIFFICULTY TUNING ---
+        difficultyMultiplier = 1 + (score / 250); 
+        
+        // Spawn New Kings every 150 points
+        const expectedKings = 1 + Math.floor(score / 150);
+        if (kings.length < expectedKings && kings.length < 5) {
+            const count = kings.length;
+            // Alternating pattern: 0, -60, 60, -120, 120
+            let offset = 0;
+            if (count % 2 === 1) offset = -60 * Math.ceil(count/2);
+            else offset = 60 * (count/2);
+            
+            kings.push(createKing(offset, -90));
+            playSound('jump'); // reuse sound for pop effect
+        }
+
+        // Patience drains faster the higher your score is
+        kingState.patience -= (4 + difficultyMultiplier * 1.5) * dt;
+        patienceBar.style.width = Math.max(0, kingState.patience) + '%';
+        liveScore.innerText = Math.floor(score);
+        
+        // Update each King
+        kings.forEach(k => {
+            // Angry shake
+            if (kingState.patience < 30) {
+                k.mesh.position.x = k.baseX + (Math.random() - 0.5) * 2;
+            } else {
+                k.mesh.position.x = k.baseX;
+            }
+
+            // Attack Logic
+            k.attackTimer -= dt;
+            if (k.attackTimer <= 0) {
+                spawnTomato(k.baseX, 30, -70); // Spawn from this king's position
+                k.attackTimer = Math.max(0.4, 3.0 - (difficultyMultiplier * 0.8)); 
+            }
+        });
+
+        if (kingState.patience <= 0) {
+            triggerGameOver();
+        }
+
+        spotlightData.timer += dt;
+        if (spotlightData.timer > (5 / difficultyMultiplier) + 3) moveSpotlight();
+
+        updateTomatoes(dt);
+        updateParticles(dt);
+    }
+
+    function updateCutscene(dt) {
+        cutsceneTimer += dt;
+        
+        if (cutscenePhase === 'KING_ANGRY') {
+            // Kings Shaking and Jumping
+            kings.forEach(k => {
+                k.mesh.position.x = k.baseX + (Math.random() - 0.5) * 4;
+                k.mesh.position.y = Math.abs(Math.sin(cutsceneTimer * 10)) * 5; 
+            });
+            
+            if (cutsceneTimer > 2.0) {
+                cutscenePhase = 'GUARDS_ENTER';
+                
+                // Spawn Guards
+                const g1Mesh = createGuardMesh();
+                g1Mesh.position.set(-80, 0, -80); // Behind left
+                scene.add(g1Mesh);
+                activeGuards.push({ mesh: g1Mesh, targetOffset: -12 });
+                
+                const g2Mesh = createGuardMesh();
+                g2Mesh.position.set(80, 0, -80); // Behind right
+                scene.add(g2Mesh);
+                activeGuards.push({ mesh: g2Mesh, targetOffset: 12 });
+            }
+        } else if (cutscenePhase === 'GUARDS_ENTER') {
+            // Kings settle down
+            kings.forEach(k => {
+                k.mesh.position.x = k.baseX;
+                k.mesh.position.y = 0;
+            });
+
+            let allArrived = true;
+            activeGuards.forEach(g => {
+                const tx = player.x + g.targetOffset;
+                const tz = player.z;
+                const dx = tx - g.mesh.position.x;
+                const dz = tz - g.mesh.position.z;
+                const dist = Math.sqrt(dx*dx + dz*dz);
+                
+                if (dist > 2) {
+                    allArrived = false;
+                    const moveSpeed = 60 * dt;
+                    g.mesh.position.x += (dx / dist) * moveSpeed;
+                    g.mesh.position.z += (dz / dist) * moveSpeed;
+                    g.mesh.lookAt(tx, 0, tz);
+                } else {
+                    g.mesh.lookAt(player.x, 0, player.z);
+                }
+            });
+
+            // Player looks scared/at King
+            playerGroup.lookAt(0, 0, -90);
+            
+            if (allArrived) {
+                cutscenePhase = 'ESCORT';
+            }
+        } else if (cutscenePhase === 'ESCORT') {
+            // Move everyone left
+            const speed = 40 * dt;
+            playerGroup.position.x -= speed;
+            playerGroup.rotation.y = -Math.PI / 2;
+            
+            activeGuards.forEach(g => {
+                g.mesh.position.x -= speed;
+                g.mesh.lookAt(g.mesh.position.x - 100, 0, g.mesh.position.z); // Look left
+            });
+
+            if (playerGroup.position.x < -180) {
+                cutscenePhase = 'FINISHED';
+                gameOverScreen.classList.add('active');
+                
+                // High Score Logic
+                const finalScore = Math.floor(score);
+                scoreDisplay.innerText = finalScore;
+                
+                if (score > highScore) {
+                    highScore = score;
+                    try {
+                        localStorage.setItem('kingsFoolHighScore', highScore);
+                    } catch(e) {}
+                    goMessage.innerText = "NEW HIGH SCORE! The King is... impressed?";
+                    goMessage.style.color = "gold";
+                } else {
+                    goMessage.innerText = "The King's patience ran out! To the dungeon!";
+                    goMessage.style.color = "white"; // Reset color
+                }
+                
+                if (goHighScore) goHighScore.innerText = Math.floor(highScore);
+                if (startHighScore) startHighScore.innerText = Math.floor(highScore);
+
+                gameState = 'GAMEOVER_IDLE';
+            }
+        }
+        
+        updateParticles(dt); // Keep particles fading
+    }
+
+    function updateTomatoes(dt) {
+        for (let i = tomatoes.length - 1; i >= 0; i--) {
+            const t = tomatoes[i];
+            t.mesh.position.x += t.vx;
+            t.mesh.position.z += t.vz;
+            t.mesh.rotation.x += t.rotSpeed;
+            t.mesh.rotation.z += t.rotSpeed;
+            
+            const dist = Math.sqrt(Math.pow(t.mesh.position.x - player.x, 2) + Math.pow(t.mesh.position.z - player.z, 2));
+            if (dist < 8) {
+                playSound('hit');
+                
+                // Apply penalty to King's patience
+                kingState.patience -= 15;
+                
+                player.stunned = true;
+                player.stunTimer = 1.0;
+                player.isDancing = false;
+                for(let k=0; k<5; k++) spawnParticle(t.mesh.position.x, t.mesh.position.y, t.mesh.position.z, 0xFF0000);
+                scene.remove(t.mesh);
+                tomatoes.splice(i, 1);
+                continue;
+            }
+
+            if (t.mesh.position.z > 120 || t.mesh.position.z < -120 || t.mesh.position.x > 120 || t.mesh.position.x < -120) {
+                scene.remove(t.mesh);
+                tomatoes.splice(i, 1);
+            }
+        }
+    }
+
+    function updateParticles(dt) {
+        for (let i = particles.length - 1; i >= 0; i--) {
+            const p = particles[i];
+            p.mesh.position.x += p.vx;
+            p.mesh.position.y += p.vy;
+            p.mesh.position.z += p.vz;
+            p.vy -= 0.02;
+            p.life -= dt * 2;
+            p.mesh.scale.setScalar(p.life);
+            if (p.life <= 0 || p.mesh.position.y < 0) {
+                scene.remove(p.mesh);
+                particles.splice(i, 1);
+            }
+        }
+    }
+
+    // --- Main Loop ---
+
+    function gameLoop(timestamp) {
+        const dt = Math.min((timestamp - lastTime) / 1000, 0.1);
+        lastTime = timestamp;
+
+        if (gameState === 'PLAYING') {
+            updatePlaying(dt);
+        } else if (gameState === 'CUTSCENE') {
+            updateCutscene(dt);
+        }
+
+        renderer.render(scene, camera);
+        
+        if (gameState !== 'GAMEOVER_IDLE') {
+            requestAnimationFrame(gameLoop);
+        }
+    }
+</script>
+</body>
+</html>
